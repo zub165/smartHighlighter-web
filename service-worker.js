@@ -1,6 +1,6 @@
 self.addEventListener('install', event => {
   event.waitUntil(
-    caches.open('highlighter-cache-v2').then(cache =>
+    caches.open('highlighter-cache-v3').then(cache =>
       cache.addAll([
         './',
         './index.html',
@@ -20,7 +20,7 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys().then(keys =>
-      Promise.all(keys.filter(k => k !== 'highlighter-cache-v2').map(k => caches.delete(k)))
+      Promise.all(keys.filter(k => k !== 'highlighter-cache-v3').map(k => caches.delete(k)))
     )
   );
   self.clients.claim();

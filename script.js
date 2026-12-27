@@ -1,6 +1,86 @@
 // jsPDF is loaded globally via CDN
 const { jsPDF } = window.jspdf;
 
+const API_BASE = (location.hostname === 'localhost' || location.hostname === '127.0.0.1')
+  ? ''
+  : 'https://api.mywaitime.com/smart-highlighter-api';
+
+const OCR_LANGUAGES = [
+  ['eng', 'English'], ['urd', 'Urdu · اردو'], ['ara', 'Arabic · العربية'], ['fas', 'Persian · فارسی'],
+  ['pus', 'Pashto · پښتو'], ['snd', 'Sindhi · سنڌي'], ['heb', 'Hebrew · עברית'],
+  ['hin', 'Hindi · हिन्दी'], ['mar', 'Marathi · मराठी'], ['nep', 'Nepali · नेपाली'],
+  ['ben', 'Bengali · বাংলা'], ['pan', 'Punjabi · ਪੰਜਾਬੀ'], ['guj', 'Gujarati · ગુજરાતી'],
+  ['tam', 'Tamil · தமிழ்'], ['tel', 'Telugu · తెలుగు'],
+  ['chi_sim', 'Chinese (Simplified) · 简体中文'], ['chi_tra', 'Chinese (Traditional) · 繁體中文'],
+  ['jpn', 'Japanese · 日本語'], ['kor', 'Korean · 한국어'], ['tha', 'Thai · ไทย'],
+  ['rus', 'Russian · Русский'], ['ukr', 'Ukrainian · Українська'], ['ell', 'Greek · Ελληνικά'],
+  ['spa', 'Spanish · Español'], ['fra', 'French · Français'], ['deu', 'German · Deutsch'],
+  ['ita', 'Italian · Italiano'], ['por', 'Portuguese · Português'], ['nld', 'Dutch · Nederlands'],
+  ['pol', 'Polish · Polski'], ['tur', 'Turkish · Türkçe'], ['ind', 'Indonesian'],
+  ['msa', 'Malay'], ['vie', 'Vietnamese'], ['swa', 'Swahili'], ['tgl', 'Filipino'],
+  ['ron', 'Romanian'], ['swe', 'Swedish'],
+  ['eng+urd', 'English + Urdu'], ['eng+ara', 'English + Arabic'],
+];
+
+const AI_LANGUAGES = [
+  ['auto', 'Same as the text'], ['en', 'English'], ['ur', 'Urdu · اردو'], ['ar', 'Arabic · العربية'],
+  ['fa', 'Persian · فارسی'], ['ps', 'Pashto · پښتو'], ['hi', 'Hindi · हिन्दी'], ['bn', 'Bengali · বাংলা'],
+  ['zh', 'Chinese'], ['ja', 'Japanese'], ['ko', 'Korean'], ['ru', 'Russian'], ['es', 'Spanish'],
+  ['fr', 'French'], ['de', 'German'], ['tr', 'Turkish'], ['id', 'Indonesian'], ['vi', 'Vietnamese'],
+];
+
+function deviceId() {
+  const key = 'sh_device_id';
+  let id = localStorage.getItem(key);
+  if (!id) {
+    id = (crypto.randomUUID && crypto.randomUUID()) || `web-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    localStorage.setItem(key, id);
+  }
+  return id;
+}
+
+function apiFetch(path, options = {}) {
+  const headers = { 'X-Device-Id': deviceId(), ...(options.headers || {}) };
+  return fetch(`${API_BASE}${path}`, { ...options, headers });
+}
+
+function escapeHtml(value) {
+  return String(value || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function aiLanguage() {
+  return localStorage.getItem('aiLanguage') || 'auto';
+}
+
+function fillLanguageSelects() {
+  if (ocrLanguage) {
+    const current = ocrLanguage.value || 'eng';
+    ocrLanguage.innerHTML = OCR_LANGUAGES.map(([code, label]) =>
+      `<option value="${code}">${label}</option>`
+    ).join('');
+    ocrLanguage.value = OCR_LANGUAGES.some(([code]) => code === current) ? current : 'eng';
+  }
+  const aiSelect = document.getElementById('aiLanguage');
+  if (aiSelect) {
+    aiSelect.innerHTML = AI_LANGUAGES.map(([code, label]) =>
+      `<option value="${code}">${label}</option>`
+    ).join('');
+    aiSelect.value = aiLanguage();
+    aiSelect.addEventListener('change', () => localStorage.setItem('aiLanguage', aiSelect.value));
+  }
+  const translateSelect = document.getElementById('translateTo');
+  if (translateSelect) {
+    translateSelect.innerHTML = AI_LANGUAGES.filter(([code]) => code !== 'auto').map(([code, label]) =>
+      `<option value="${code}">${label}</option>`
+    ).join('');
+    translateSelect.value = localStorage.getItem('translateTo') || 'ur';
+  }
+}
+
 // DOM Elements
 const video = document.getElementById('video');
 const canvas = document.getElementById('canvas');
@@ -375,22 +455,14 @@ function preprocessImageForOCR() {
 }
 
 function postprocessOCRText(text) {
-  // Remove extra whitespace
-  text = text.replace(/\s+/g, ' ').trim();
-  
-  // Fix common OCR errors
-  const corrections = {
-    '0': 'O', '1': 'l', '5': 'S', '8': 'B', '|': 'I',
-    'rn': 'm', 'cl': 'd', 'vv': 'w', 'nn': 'm'
-  };
-  
-  Object.entries(corrections).forEach(([wrong, correct]) => {
-    text = text.replace(new RegExp(wrong, 'g'), correct);
-  });
-  
-  // Fix line breaks
-  text = text.replace(/([.!?])\s*([A-Z])/g, '$1\n\n$2');
-  
+  // Keep line breaks; only collapse spaces. Never rewrite digits or letters
+  // globally — that destroyed numbers and non-Latin text.
+  text = String(text || '').replace(/\r/g, '\n').replace(/[ \t]+/g, ' ');
+  text = text.replace(/\n{3,}/g, '\n\n').trim();
+  const lang = cameraSettings.ocrLanguage || 'eng';
+  if (/^(eng|spa|fra|deu|por|ita|tur|nld|pol)/.test(lang)) {
+    text = text.replace(/\brn\b/g, 'm').replace(/\bvv\b/g, 'w');
+  }
   return text;
 }
 
@@ -511,7 +583,7 @@ function initializeTabNavigation() {
 // Helper Functions
 async function loadBookmarksFromAPI() {
   try {
-    const response = await fetch('/api/bookmarks');
+    const response = await apiFetch('/api/bookmarks');
     if (response.ok) {
       const data = await response.json();
       if (data.success && data.bookmarks.length > 0) {
@@ -536,12 +608,12 @@ function loadBookmarks() {
     bookmarkEl.className = 'bookmark-item';
     bookmarkEl.innerHTML = `
       <div class="bookmark-header">
-        <span class="bookmark-time">${bookmark.createdAt ? new Date(bookmark.createdAt).toLocaleString() : 'Unknown'}</span>
-        <button onclick="deleteBookmark('${bookmark.id}')" class="delete-btn">🗑️</button>
+        <span class="bookmark-time">${escapeHtml(bookmark.createdAt ? new Date(bookmark.createdAt).toLocaleString() : (bookmark.timestamp || 'Unknown'))}</span>
+        <button onclick="deleteBookmark('${escapeHtml(bookmark.id)}')" class="delete-btn">🗑️</button>
       </div>
-      <div class="bookmark-content">
-        <strong>${bookmark.title || 'Bookmark'}:</strong> ${bookmark.content.substring(0, 100)}${bookmark.content.length > 100 ? '...' : ''}
-        ${bookmark.tags && bookmark.tags.length > 0 ? `<br><strong>Tags:</strong> ${bookmark.tags.join(', ')}` : ''}
+      <div class="bookmark-content" dir="${/[\u0590-\u08FF]/.test(bookmark.content || bookmark.text || '') ? 'rtl' : 'ltr'}">
+        <strong>${escapeHtml(bookmark.title || 'Bookmark')}:</strong> ${escapeHtml((bookmark.content || bookmark.text || '').substring(0, 100))}${(bookmark.content || bookmark.text || '').length > 100 ? '...' : ''}
+        ${bookmark.tags && bookmark.tags.length > 0 ? `<br><strong>Tags:</strong> ${escapeHtml(bookmark.tags.join(', '))}` : ''}
       </div>
     `;
     bookmarksList.appendChild(bookmarkEl);
@@ -549,9 +621,10 @@ function loadBookmarks() {
 }
 
 function deleteBookmark(id) {
-  bookmarks = bookmarks.filter(b => b.id !== id);
+  bookmarks = bookmarks.filter(b => String(b.id) !== String(id));
   saveBookmarks();
   loadBookmarks();
+  apiFetch(`/api/bookmarks/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {});
   showNotification('Bookmark deleted', 'info');
 }
 
@@ -604,6 +677,7 @@ function flipCard(cardElement) {
 
 // Initialize
 document.addEventListener('DOMContentLoaded', () => {
+  fillLanguageSelects();
   detectMobileDevice();
   checkCameraPermissions();
   loadBookmarksFromAPI(); // Load from API first
@@ -1062,7 +1136,7 @@ async function generateHighlights() {
 
   try {
     // First, get existing study notes for context
-    const studyNotesResponse = await fetch('/api/study-notes');
+    const studyNotesResponse = await apiFetch('/api/study-notes');
     let studyNotes = [];
     
     if (studyNotesResponse.ok) {
@@ -1073,13 +1147,14 @@ async function generateHighlights() {
     }
     
     // Use enhanced AI summarization with study notes context
-    const response = await fetch('/api/summarize-with-context', {
+    const response = await apiFetch('/api/summarize-with-context', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ 
         text: text,
         studyNotes: studyNotes,
-        includeContext: true
+        includeContext: true,
+        language: aiLanguage()
       })
     });
     
@@ -1111,14 +1186,15 @@ async function generateHighlights() {
 // Enhanced Study Notes Management
 async function saveStudyNote(title, content, tags = []) {
   try {
-    const response = await fetch('/api/study-notes', {
+    const response = await apiFetch('/api/study-notes', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         title,
         content,
         tags,
-        category: 'study'
+        category: 'study',
+        language: aiLanguage()
       })
     });
     
@@ -1139,7 +1215,7 @@ async function saveStudyNote(title, content, tags = []) {
 
 async function loadStudyNotes() {
   try {
-    const response = await fetch('/api/study-notes');
+    const response = await apiFetch('/api/study-notes');
     if (response.ok) {
       const data = await response.json();
       if (data.success) {
@@ -1160,9 +1236,9 @@ function displayStudyNotes(studyNotes) {
         <h4>📚 Related Study Notes (${studyNotes.length})</h4>
         ${studyNotes.map(note => `
           <div class="study-note-item" onclick="loadStudyNoteToAI('${note.id}')">
-            <div class="note-title">${note.title}</div>
-            <div class="note-content">${note.content.substring(0, 100)}${note.content.length > 100 ? '...' : ''}</div>
-            <div class="note-tags">${note.tags.map(tag => `<span class="tag">${tag}</span>`).join('')}</div>
+            <div class="note-title">${escapeHtml(note.title)}</div>
+            <div class="note-content">${escapeHtml((note.content || '').substring(0, 100))}${(note.content || '').length > 100 ? '...' : ''}</div>
+            <div class="note-tags">${(note.tags || []).map(tag => `<span class="tag">${escapeHtml(tag)}</span>`).join('')}</div>
           </div>
         `).join('')}
       </div>
@@ -1174,6 +1250,35 @@ function loadStudyNoteToAI(noteId) {
   // Load a study note into the AI processing area
   // This allows users to enhance existing notes with AI
   showNotification('Study note loaded for AI enhancement', 'info');
+}
+
+async function translatePage() {
+  const text = ocrText.innerText.trim();
+  const target = document.getElementById('translateTo')?.value || 'ur';
+  const out = document.getElementById('translationOut');
+  if (!text) {
+    showNotification('No text to translate', 'warning');
+    return;
+  }
+  if (out) out.textContent = 'Translating...';
+  localStorage.setItem('translateTo', target);
+  try {
+    const response = await apiFetch('/api/translate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, targetLanguage: target, sourceLanguage: 'auto' }),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Translation failed');
+    if (out) {
+      out.textContent = data.translation || '';
+      out.dir = /[\u0590-\u08FF]/.test(data.translation || '') ? 'rtl' : 'ltr';
+    }
+    showNotification('Translation ready', 'success');
+  } catch (e) {
+    if (out) out.textContent = e.message;
+    showNotification(e.message, 'error');
+  }
 }
 
 // Bookmarking
@@ -1196,6 +1301,15 @@ function addBookmark() {
   bookmarks.push(bookmark);
   saveBookmarks();
   loadBookmarks();
+  apiFetch('/api/bookmarks', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      title: `Bookmark ${bookmark.timestamp}`,
+      content: text || highlights,
+      highlights,
+    }),
+  }).catch(() => {});
   
   showNotification('Bookmark added successfully', 'success');
 }
@@ -1290,23 +1404,25 @@ async function createQuiz() {
   
   try {
     // Prefer the dedicated endpoint (stable even without OpenAI)
-    let res = await fetch("/api/create-quiz", {
+    let res = await apiFetch("/api/create-quiz", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         text,
         difficulty: "medium",
-        questionCount: 5
+        questionCount: 5,
+        language: aiLanguage()
       })
     });
 
     // Fallback to summarize route for older deployments
     if (!res.ok) {
-      res = await fetch("/api/summarize", {
+      res = await apiFetch("/api/summarize", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           text,
+          language: aiLanguage(),
           task: "Create 5 multiple choice questions based on this text"
         })
       });
@@ -1351,22 +1467,24 @@ async function createFlashcards() {
   
   try {
     // Prefer the dedicated endpoint (stable even without OpenAI)
-    let res = await fetch("/api/create-flashcards", {
+    let res = await apiFetch("/api/create-flashcards", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         text,
-        cardCount: 5
+        cardCount: 5,
+        language: aiLanguage()
       })
     });
 
     // Fallback to summarize route for older deployments
     if (!res.ok) {
-      res = await fetch("/api/summarize", {
+      res = await apiFetch("/api/summarize", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           text,
+          language: aiLanguage(),
           task: "Create 5 flashcards with key terms and definitions"
         })
       });

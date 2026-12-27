@@ -4,6 +4,7 @@
 <script data-ub-paywall="1">
 (function(){var key="iw_paid_zub165_smarthighlighter_web";var q=new URLSearchParams(location.search);if(q.get("lock")==="1"||q.get("reset")==="1"){try{localStorage.removeItem(key)}catch(e){}}try{if(localStorage.getItem(key)!=="1"){location.replace("./paywall.html?next="+encodeURIComponent(location.pathname+location.search));}}catch(e){}})();
 </script>
+
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>Smart Highlighter Reader - Book Reading Assistant</title>
@@ -13,21 +14,6 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <meta name="theme-color" content="#6366f1"/>
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="theme-color" content="#0f766e" />
-  <style id="mobile-enhance">
-    *, *::before, *::after { box-sizing: border-box; }
-    html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
-    body { margin: 0; overflow-x: hidden; }
-    img, video, iframe, svg, canvas, table { max-width: 100%; height: auto; }
-    input, select, textarea, button { max-width: 100%; font-size: 16px; }
-    @media (max-width: 768px) {
-      body { padding-left: 12px; padding-right: 12px; }
-      h1 { font-size: 1.5rem; }
-    }
-  </style>
 </head>
 <body>
   <div class="app-container">
@@ -151,11 +137,16 @@
                   <label for="ocrLanguage">OCR Language:</label>
                   <select id="ocrLanguage" class="setting-select">
                     <option value="eng" selected>English</option>
-                    <option value="ara">Arabic</option>
+                    <option value="urd">Urdu · اردو</option>
+                    <option value="ara">Arabic · العربية</option>
+                    <option value="fas">Persian · فارسی</option>
+                    <option value="hin">Hindi · हिन्दी</option>
+                    <option value="ben">Bengali · বাংলা</option>
                     <option value="spa">Spanish</option>
                     <option value="fra">French</option>
                     <option value="deu">German</option>
                     <option value="chi_sim">Chinese (Simplified)</option>
+                    <option value="eng+urd">English + Urdu</option>
                   </select>
                 </div>
               </div>
@@ -257,8 +248,20 @@
               💾 Bookmark
             </button>
           </div>
+          <div class="setting-group" style="margin: 0.75rem 0;">
+            <label for="aiLanguage">AI answer language</label>
+            <select id="aiLanguage" class="setting-select"></select>
+          </div>
           <div id="aiHighlights" class="ai-highlights">
             Click "Generate Enhanced" to create AI-powered highlights with study context
+          </div>
+          <div class="setting-group" style="margin-top: 1rem;">
+            <label for="translateTo">Translate page to</label>
+            <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+              <select id="translateTo" class="setting-select" style="flex:1;"></select>
+              <button type="button" class="btn-accent" onclick="translatePage()">Translate</button>
+            </div>
+            <div id="translationOut" class="ai-highlights" style="margin-top:0.75rem; min-height:80px;"></div>
           </div>
           
           <!-- Study Notes Integration -->
